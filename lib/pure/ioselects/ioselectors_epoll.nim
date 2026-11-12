@@ -14,17 +14,18 @@ import std/[posix, times, epoll]
 # Maximum number of events that can be returned
 const MAX_EPOLL_EVENTS = 64
 
-# illumos uses Linux-compatible flags here, not its native O_* values.
-var
-  EFD_CLOEXEC {.importc, header: "<sys/eventfd.h>".}: cint
-  EFD_NONBLOCK {.importc, header: "<sys/eventfd.h>".}: cint
-  TFD_CLOEXEC {.importc, header: "<sys/timerfd.h>".}: cint
-  TFD_NONBLOCK {.importc, header: "<sys/timerfd.h>".}: cint
+# The LLVM backend cannot link C enum constants, so use the compile-time
+# O_* values (identical on Linux) instead of importc vars.
+const
+  EFD_CLOEXEC = O_CLOEXEC
+  EFD_NONBLOCK = O_NONBLOCK
+  TFD_CLOEXEC = O_CLOEXEC
+  TFD_NONBLOCK = O_NONBLOCK
 
 when not defined(android):
-  var
-    SFD_CLOEXEC {.importc, header: "<sys/signalfd.h>".}: cint
-    SFD_NONBLOCK {.importc, header: "<sys/signalfd.h>".}: cint
+  const
+    SFD_CLOEXEC = O_CLOEXEC
+    SFD_NONBLOCK = O_NONBLOCK
 
 when not defined(android):
   type
