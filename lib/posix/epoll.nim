@@ -7,9 +7,11 @@
 #    distribution, for details about the copyright.
 #
 
-from std/posix import SocketHandle
+from std/posix import SocketHandle, O_CLOEXEC
 
-var EPOLL_CLOEXEC* {.importc: "EPOLL_CLOEXEC", header: "<sys/epoll.h>".}: cint
+# The LLVM backend cannot link C enum constants, so use the
+# compile-time O_CLOEXEC value (identical on Linux) instead of an importc var.
+const EPOLL_CLOEXEC* = O_CLOEXEC
 
 const
   EPOLLIN* = 0x00000001
