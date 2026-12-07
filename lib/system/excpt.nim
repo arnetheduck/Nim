@@ -698,12 +698,25 @@ when not defined(noSignalHandler) and not defined(useNimRtl):
     # lock forever, so only the message is written.
 
     when hasSomeStackTrace and not defined(boehmgc):
-      when not usesDestructors: GC_disable()
-      var buf = newStringOfCap(2000)
-      rawWriteStackTrace(buf)
-      processSignal(sign, buf.add) # nice hu? currying a la Nim :-)
-      showErrorMessage2(buf)
-      when not usesDestructors: GC_enable()
+      # glibc heap corruption (a bad free/malloc) calls abort() while still
+      # holding the arena lock. Building the stack trace below heap-allocates
+      # (newStringOfCap) and would block on that same lock forever, turning
+      # the crash into a hang. For SIGABRT only write the fixed message (no
+      # allocation) so the failure stays a fail-fast abort. (Boehm is already
+      # excluded above for the same reason.)
+      if sign == SIGABRT:
+        var msg: cstring
+        template asgn(y) =
+          msg = y
+        processSignal(sign, asgn)
+        showErrorMessage(msg, msg.len)
+      else:
+        when not usesDestructors: GC_disable()
+        var buf = newStringOfCap(2000)
+        rawWriteStackTrace(buf)
+        processSignal(sign, buf.add) # nice hu? currying a la Nim :-)
+        showErrorMessage2(buf)
+        when not usesDestructors: GC_enable()
     else:
       var msg: cstring
       template asgn(y) =
