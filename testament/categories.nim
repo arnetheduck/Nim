@@ -630,8 +630,9 @@ proc runMetamorphicIcTest(r: var TResults; file: string; cat: Category; options:
   inc r.total
 
   # Metamorphic tests bypass `testSpec`, so honour Testament's batch selection
-  # here before creating their build directory or invoking `nim ic`.
-  if not test.spec.inCurrentBatch:
+  # and skip list (`--skipFrom`) here before creating their build directory
+  # or invoking `nim ic`.
+  if not test.spec.inCurrentBatch or testName(test, targetC, "") in skips:
     finishTest(r, test, targetC, "", "", "", reDisabled)
     inc r.skipped
     return

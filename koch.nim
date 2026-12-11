@@ -206,7 +206,9 @@ proc bundleChecksums(latest: bool) =
   # vendor Nim (nimbus-eth1/eth2, nimbos) do pass `--skipUserCfg --skipParentCfg`
   # to `koch boot`, but `nimCompileFold` spawns a fresh `nim c` that would
   # otherwise inherit the ambient configuration.
-  const nifOptions = "-d:release --noNimblePath --skipUserCfg --skipParentCfg"
+  # On Windows (e.g. nlvm's msys2 clang64 CI) there may be no gcc; use clang.
+  const nifOptions = "-d:release --noNimblePath --skipUserCfg --skipParentCfg" &
+    (when defined(windows): " --cc:clang" else: "")
 
   # Rebuilding these only when the binary is ABSENT silently keeps the tools of
   # the PREVIOUS pin: bump `NimonyStableCommit` in a checkout that already has
