@@ -40,9 +40,12 @@ when defined(windows):
   const LockfileExclusiveLock = 2'i32
 else:
   proc flock(fd: cint; op: cint): cint {.importc, header: "<sys/file.h>".}
-  var LockEx {.importc: "LOCK_EX", header: "<sys/file.h>".}: cint
-  var LockUn {.importc: "LOCK_UN", header: "<sys/file.h>".}: cint
-  var Eintr {.importc: "EINTR", header: "<errno.h>".}: cint
+  # LOCK_EX/LOCK_UN/EINTR are header enum constants, not linkable symbols;
+  # as `importc` vars they break linking under nlvm (undefined symbol).
+  const
+    LockEx = 2'i32
+    LockUn = 8'i32
+    Eintr = 4'i32
 
 proc lockExclusive(f: File) =
   when defined(windows):
