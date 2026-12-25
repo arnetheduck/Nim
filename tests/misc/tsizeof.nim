@@ -566,6 +566,30 @@ proc foobar() =
   doAssert alignof(Pod) == alignof(Pod2)
 foobar()
 
+# Regression test for the case-object union tail padding in
+# computeObjectOffsetsFoldFunction: the C ABI rounds a tagged union's size up
+# to a multiple of the union's alignment, but the fold function merged the
+# variant branches by max offset without padding the union's tail. When the
+# largest variant is not a multiple of the union's alignment (here the 12-byte
+# array[3, int32] variant in the 8-aligned union set by the int64 variant) and
+# a field follows the union, the missing tail padding made Nim under-report the
+# object size and misplace the following field relative to the C backend.
+type
+  UnionTailPadding = object
+    case kind: bool
+    of true:
+      x: int64
+    of false:
+      y: array[3, int32]
+    tail: int32
+
+proc testCaseObjectUnionTailPadding() =
+  var utp: UnionTailPadding
+  testSizeAlignOf(utp)
+  testOffsetOf(UnionTailPadding, tail)
+
+testCaseObjectUnionTailPadding()
+
 if failed:
   quit("FAIL")
 else:

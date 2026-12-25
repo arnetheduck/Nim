@@ -149,6 +149,15 @@ proc computeObjectOffsetsFoldFunction(conf: ConfigRef; n: PNode; packed: bool; a
         computeObjectOffsetsFoldFunction(conf, n[i].lastSon, packed, branchAccum)
         discard finish(branchAccum)
         accum.mergeBranch(branchAccum)
+      # The C ABI rounds a tagged union's size up to a multiple of the union's
+      # alignment, so a field that follows the union starts on a correctly
+      # aligned offset. Mirror that here: without it computeSizeAlign
+      # under-reports the size of objects whose largest variant is not a
+      # multiple of the union alignment (e.g. on wasm32 a 12-byte variant in an
+      # 8-aligned union must occupy 16 bytes), making the Nim and CCg/LLVM
+      # layouts disagree.
+      if not packed:
+        accum.align(maxChildAlign)
   of nkRecList:
     for i, child in n.sons:
       computeObjectOffsetsFoldFunction(conf, child, packed, accum)
