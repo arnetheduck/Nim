@@ -22,6 +22,7 @@ dnimcache*/
 *.iss
 *.log
 *.pdb
+*.wasm
 
 mapping.txt
 tags
@@ -118,4 +119,4 @@ pkgs/
 /compiler/compiler/
 
 *.ll
-
+vgcore.*
