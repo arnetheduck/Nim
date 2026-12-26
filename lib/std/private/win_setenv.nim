@@ -95,9 +95,11 @@ else:
         let buf2 = buf[0].addr
         if wcstombs(buf2, cast[ptr wchar_t](wideName), csize_t(requiredSize + 1)) != high(csize_t):
           var ptrToEnv = c_getenv(cast[cstring](buf2))
-          ptrToEnv[0] = '\0'
-          ptrToEnv = c_getenv(cast[cstring](buf2))
-          ptrToEnv[1] = '='
+          if ptrToEnv != nil:
+            ptrToEnv[0] = '\0'
+            ptrToEnv = c_getenv(cast[cstring](buf2))
+            if ptrToEnv != nil:
+              ptrToEnv[1] = '='
 
     # And now, we have to update the outer environment to have a proper empty value.
     if setEnvironmentVariableW(wideName, value.newWideCString) == 0:
