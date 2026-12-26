@@ -18,6 +18,7 @@ import backend, specs, azure, htmlgen
 
 from std/sugar import dup
 import compiler/nodejs
+import compiler/platform
 import lib/stdtest/testutils
 from lib/stdtest/specialpaths import splitTestFile
 from std/private/gitutils import diffStrings
@@ -78,6 +79,11 @@ Options:
   --megatest:on|off         Enable or disable megatest. Default is on.
   --valgrind:on|off         Enable or disable valgrind support. Default is on.
   --skipFrom:file           Read tests to skip from `file` - one test per line, # comments ignored
+  --os:name                 Cross-target OS (e.g. `windows`, `wasip1`): forwarded to the
+                            compiler and used to derive the test executable's extension
+  --cpu:name                Cross-target CPU (e.g. `amd64`, `wasm32`): forwarded to the compiler
+  --exec:cmd                Command used to run the test executables (e.g. `wine64`, `wasmtime`)
+  --resultsDir:dir          Write JSON results to `dir` instead of `testresults`
 
 On Azure Pipelines, testament will also publish test results via Azure Pipelines' Test Management API
 provided that System.AccessToken is made available via the environment variable SYSTEM_ACCESSTOKEN.
@@ -117,6 +123,21 @@ let
 
 var gTargets = {low(TTarget)..high(TTarget)}
 var targetsSet = false
+
+# cross-target support: `--os`/`--cpu` are forwarded to the compiler and the
+# OS name picks the extension of the test executables; `--exec` is the command
+# that runs them (wine, wasmtime, ...).
+var gOSName = ""      # value of `--os:`
+var gCPUName = ""     # value of `--cpu:`
+var gExeExt = ExeExt  # extension of the test executables
+var gExecPrefix = ""  # command prefix used to run the test executables
+var gResultsDir = ""  # directory for JSON results, "" = backend's default
+
+proc exeExtForOS(name: string): string =
+  for os in low(platform.OS)..high(platform.OS):
+    if cmpIgnoreStyle(platform.OS[os].name, name) == 0:
+      return platform.OS[os].exeExt
+  quit "testament: unknown --os value: " & name
 
 proc isSuccess(input: string): bool =
   # not clear how to do the equivalent of pkg/regex's: re"FOO(.*?)BAR" in pegs
@@ -251,6 +272,8 @@ proc prepareTestCmd(cmdTemplate, filename, options, nimcache: string,
                      target: TTarget, extraOptions = ""): string =
   var options = target.defaultOptions & ' ' & options
   if nimcache.len > 0: options.add(" --nimCache:$#" % nimcache.quoteShell)
+  if gOSName.len > 0: options.add(" --os:" & gOSName)
+  if gCPUName.len > 0: options.add(" --cpu:" & gCPUName)
   options.add ' ' & extraOptions
   # we avoid using `parseCmdLine` which is buggy, refs bug #14343
   result = cmdTemplate % ["target", targetToCmd[target],
@@ -698,7 +721,7 @@ proc testSpecHelper(r: var TResults, test: var TTest, expected: TSpec,
       maybeRetry r.finishTestRetryable(test, target, extraOptions, "", "$ " & given.cmd & '\n' & given.nimout, given.err, givenSpec = given.addr)
     else:
       let isJsTarget = target == targetJS
-      var exeFile = changeFileExt(test.name, if isJsTarget: "js" else: ExeExt)
+      var exeFile = changeFileExt(test.name, if isJsTarget: "js" else: gExeExt)
       if not fileExists(exeFile):
         maybeRetry r.finishTestRetryable(test, target, extraOptions, expected.output,
                     "executable not found: " & exeFile, reExeNotFound)
@@ -710,19 +733,45 @@ proc testSpecHelper(r: var TResults, test: var TTest, expected: TSpec,
         else:
           var exeCmd: string
           var args = test.testArgs
+          var workDir = ""  # WASI: a fresh preopened temp dir for the test to run in
           if isJsTarget:
             exeCmd = nodejs
             # see D20210217T215950
             args = @["--unhandled-rejections=strict", exeFile] & args
           else:
             exeCmd = exeFile.dup(normalizeExe)
-            if valgrindEnabled and expected.useValgrind != disabled:
+            if gExecPrefix.len > 0:
+              if gOSName.startsWith("wasi"):
+                # WASI runners (wasmtime, ...) grant no preopened filesystem by
+                # default, so every path operation would fail with ENOENT. Run
+                # the test in a fresh temp dir, preopen it at ".", and hand the
+                # runner an absolute path to the executable (the runner reads it
+                # from the host, independently of the guest's preopened dirs).
+                # Point HOME/XDG_CACHE_HOME/TMPDIR at "." (the preopened workdir):
+                # wasmtime does not inherit the host env, so without this the
+                # guest's getTempDir()/getCacheDir() resolve to nonexistent paths.
+                let (_, name, _) = test.name.splitFile
+                workDir = getTempDir() / ("testament_wasi_" & name)
+                if dirExists(workDir): removeDir(workDir)
+                createDir(workDir)
+                args = @["--dir=.",
+                         "--env", "HOME=.",
+                         "--env", "XDG_CACHE_HOME=.",
+                         "--env", "TMPDIR=.",
+                         absolutePath(exeFile)] & args
+              else:
+                # cross-executed tests (wine, ...): the runner takes the
+                # executable as its first argument; valgrind does not apply
+                args = @[exeFile] & args
+              exeCmd = gExecPrefix
+            elif valgrindEnabled and expected.useValgrind != disabled:
               var valgrindOptions = @["--error-exitcode=1"]
               if expected.useValgrind != leaking:
                 valgrindOptions.add "--leak-check=yes"
               args = valgrindOptions & exeCmd & args
               exeCmd = "valgrind"
-          var (_, buf, exitCode) = execCmdEx2(exeCmd, args, input = expected.input)
+          var (_, buf, exitCode) = execCmdEx2(exeCmd, args, workingDir = workDir, input = expected.input)
+          if workDir.len > 0 and dirExists(workDir): removeDir(workDir)
           # Treat all failure codes from nodejs as 1. Older versions of nodejs used
           # to return other codes, but for us it is sufficient to know that it's not 0.
           if exitCode != 0: exitCode = 1
@@ -965,6 +1014,16 @@ proc main() =
         quit Usage
     of "skipfrom":
       skipFrom = p.val
+    of "os":
+      gOSName = p.val
+      gExeExt = exeExtForOS(p.val)
+    of "cpu":
+      gCPUName = p.val
+    of "exec":
+      gExecPrefix = p.val
+    of "resultsdir":
+      gResultsDir = p.val
+      backend.setResultsDir(p.val)
     else:
       quit Usage
     p.next()
@@ -987,6 +1046,14 @@ proc main() =
 
     if skipFrom.len > 0:
       myself &= " " & quoteShell("--skipFrom:" & skipFrom)
+    if gOSName.len > 0:
+      myself &= " " & quoteShell("--os:" & gOSName)
+    if gCPUName.len > 0:
+      myself &= " " & quoteShell("--cpu:" & gCPUName)
+    if gExecPrefix.len > 0:
+      myself &= " " & quoteShell("--exec:" & gExecPrefix)
+    if gResultsDir.len > 0:
+      myself &= " " & quoteShell("--resultsDir:" & gResultsDir)
 
     var cats: seq[string] = @[]
     let rest = if p.cmdLineRest.len > 0: " " & p.cmdLineRest else: ""

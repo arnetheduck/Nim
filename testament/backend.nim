@@ -38,17 +38,21 @@ proc getCommit(): CommitId =
 
 var
   results: File
+  resultsDir = "testresults"
   currentCategory: string
   entries: int
 
+proc setResultsDir*(dir: string) =
+  resultsDir = dir
+
 proc writeTestResult*(name, category, target, action, result, expected, given: string) =
-  createDir("testresults")
+  createDir(resultsDir)
   if currentCategory != category:
     if currentCategory.len > 0:
       results.writeLine("]")
       close(results)
     currentCategory = category
-    results = open("testresults" / category.addFileExt"json", fmWrite)
+    results = open(resultsDir / category.addFileExt"json", fmWrite)
     results.writeLine("[")
     entries = 0
 

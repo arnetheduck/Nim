@@ -13,6 +13,7 @@ import compiler/nimpaths
 ]#
 
 import os
+import std/strutils
 when defined(nimPreviewSlimSystem):
   import std/assertions
 
@@ -53,4 +54,8 @@ proc splitTestFile*(file: string): tuple[cat: string, path: string] =
 
 static:
   # sanity check
-  doAssert fileExists(systemPath)
+  # NB: compile-time `os` procs follow the *target*'s path conventions (eg
+  # backslashes under `--os:windows`), which don't apply to host paths when
+  # cross-compiling - normalize separators before checking; '/' also works
+  # on Windows hosts.
+  doAssert fileExists(systemPath.multiReplace({"\\": "/"}))
