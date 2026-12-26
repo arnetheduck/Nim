@@ -20,30 +20,44 @@ when defined(windows):
   const platformHeaders = """#include <winsock2.h>
                              #include <windows.h>"""
   const EAGAIN = WSAEWOULDBLOCK
+  FDset = TFdSet
+
 else:
   const platformHeaders = """#include <sys/select.h>
                              #include <sys/time.h>
                              #include <sys/types.h>
                              #include <unistd.h>"""
-type
-  FdSet {.importc: "fd_set", header: platformHeaders, pure, final.} = object
-var
-  FD_SETSIZE {.importc: "FD_SETSIZE", header: platformHeaders.}: cint
-
-proc IOFD_SET(fd: SocketHandle, fdset: ptr FdSet)
-     {.cdecl, importc: "FD_SET", header: platformHeaders, inline.}
-proc IOFD_CLR(fd: SocketHandle, fdset: ptr FdSet)
-     {.cdecl, importc: "FD_CLR", header: platformHeaders, inline.}
-proc IOFD_ZERO(fdset: ptr FdSet)
-     {.cdecl, importc: "FD_ZERO", header: platformHeaders, inline.}
+when not defined(windows):
+  type
+    FdSet {.importc: "fd_set", header: platformHeaders, pure, final.} = object
+when not defined(windows):
+  var FD_SETSIZE {.importc: "FD_SETSIZE", header: platformHeaders.}: cint
 
 when defined(windows):
-  proc IOFD_ISSET(fd: SocketHandle, fdset: ptr FdSet): cint
-       {.stdcall, importc: "FD_ISSET", header: platformHeaders, inline.}
+  proc IOFD_SET(fd: SocketHandle, fdset: ptr FdSet) =
+    winlean.FD_SET(fd, fdset[])
+  proc IOFD_CLR(fd: SocketHandle, fdset: ptr FdSet) =
+    let s = fdset
+    for i in 0 ..< int(s.fd_count):
+      if s.fd_array[i] == fd:
+        for j in i ..< int(s.fd_count) - 1:
+          s.fd_array[j] = s.fd_array[j + 1]
+        dec(s.fd_count)
+        break
+  proc IOFD_ZERO(fdset: ptr FdSet) =
+    winlean.FD_ZERO(fdset[])
+  proc IOFD_ISSET(fd: SocketHandle, fdset: ptr FdSet): cint =
+    winlean.FD_ISSET(fd, fdset[])
   proc ioselect(nfds: cint, readFds, writeFds, exceptFds: ptr FdSet,
-                timeout: ptr Timeval): cint
-       {.stdcall, importc: "select", header: platformHeaders.}
+                timeout: ptr Timeval): cint =
+    winlean.select(nfds, readFds, writeFds, exceptFds, timeout)
 else:
+  proc IOFD_SET(fd: SocketHandle, fdset: ptr FdSet)
+       {.cdecl, importc: "FD_SET", header: platformHeaders, inline.}
+  proc IOFD_CLR(fd: SocketHandle, fdset: ptr FdSet)
+       {.cdecl, importc: "FD_CLR", header: platformHeaders, inline.}
+  proc IOFD_ZERO(fdset: ptr FdSet)
+       {.cdecl, importc: "FD_ZERO", header: platformHeaders, inline.}
   proc IOFD_ISSET(fd: SocketHandle, fdset: ptr FdSet): cint
        {.cdecl, importc: "FD_ISSET", header: platformHeaders, inline.}
   proc ioselect(nfds: cint, readFds, writeFds, exceptFds: ptr FdSet,
@@ -141,7 +155,7 @@ when defined(windows):
     namelen = sizeof(saddr).SockLen
     rsock = winlean.accept(ssock, cast[ptr SockAddr](addr(saddr)),
                            cast[ptr SockLen](addr(namelen)))
-    if rsock == SocketHandle(-1):
+    if rsock == INVALID_SOCKET:
       raiseIOSelectorsError(osLastError())
 
     if winlean.closesocket(ssock) != 0:
