@@ -14,7 +14,7 @@ import
     parseopt, browsers, terminal, exitprocs,
     algorithm, times, intsets, macros, tables]
 
-import backend, specs, azure, htmlgen
+import backend, specs, htmlgen
 
 from std/sugar import dup
 import compiler/nodejs
@@ -84,9 +84,6 @@ Options:
   --cpu:name                Cross-target CPU (e.g. `amd64`, `wasm32`): forwarded to the compiler
   --exec:cmd                Command used to run the test executables (e.g. `wine64`, `wasmtime`)
   --resultsDir:dir          Write JSON results to `dir` instead of `testresults`
-
-On Azure Pipelines, testament will also publish test results via Azure Pipelines' Test Management API
-provided that System.AccessToken is made available via the environment variable SYSTEM_ACCESSTOKEN.
 
 Experimental: using environment variable `NIM_TESTAMENT_REMOTE_NETWORKING=1` enables
 tests with remote networking (as in CI).
@@ -522,7 +519,7 @@ proc addResult(r: var TResults, test: TTest, target: TTarget,
       maybeStyledEcho styleBright, given, "\n"
       echo diffStrings(expected, given).output
 
-  if backendLogging and (isAppVeyor or isAzure):
+  if backendLogging and isAppVeyor:
     let (outcome, msg) =
       case success
       of reSuccess:
@@ -533,17 +530,14 @@ proc addResult(r: var TResults, test: TTest, target: TTarget,
         ("Failed", "Failure: " & $success & '\n' & given)
       else:
         ("Failed", "Failure: " & $success & "\nExpected:\n" & expected & "\n\n" & "Gotten:\n" & given)
-    if isAzure:
-      azure.addTestResult(name, test.cat.string, int(duration * 1000), msg, success)
-    else:
-      var p = startProcess("appveyor", args = ["AddTest", test.name.replace("\\", "/") & test.options,
-                           "-Framework", "nim-testament", "-FileName",
-                           test.cat.string,
-                           "-Outcome", outcome, "-ErrorMessage", msg,
-                           "-Duration", $(duration * 1000).int],
-                           options = {poStdErrToStdOut, poUsePath, poParentStreams})
-      discard waitForExit(p)
-      close(p)
+    var p = startProcess("appveyor", args = ["AddTest", test.name.replace("\\", "/") & test.options,
+                         "-Framework", "nim-testament", "-FileName",
+                         test.cat.string,
+                         "-Outcome", outcome, "-ErrorMessage", msg,
+                         "-Duration", $(duration * 1000).int],
+                         options = {poStdErrToStdOut, poUsePath, poParentStreams})
+    discard waitForExit(p)
+    close(p)
 
 proc finishTest(r: var TResults, test: TTest, target: TTarget,
                 extraOptions, expected, given: string, successOrig: TResultEnum,
@@ -944,7 +938,6 @@ proc loadSkipFrom(name: string): seq[string] =
       result.add sline
 
 proc main() =
-  azure.init()
   backend.open()
   var optPrintResults = false
   var optFailing = false
@@ -1086,7 +1079,6 @@ proc main() =
         progressStatus(i)
         processCategory(r, Category(cati), p.cmdLineRest, testsDir, runJoinableTests = false)
     else:
-      addExitProc azure.finalize
       quit osproc.execProcesses(cmds,
         {poEchoCmd, poStdErrToStdOut, poUsePath, poParentStreams},
         beforeRunEvent = progressStatus)
@@ -1119,7 +1111,6 @@ proc main() =
   if optPrintResults:
     if action == "html": openDefaultBrowser(resultsFile)
     else: echo r, r.data
-  azure.finalize()
   backend.close()
   var failed = r.total - r.passed - r.skipped
   if failed != 0:
