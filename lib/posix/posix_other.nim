@@ -58,7 +58,7 @@ type
 
 type
   Time* {.importc: "time_t", header: "<time.h>".} = distinct (
-    when defined(nimUse64BitCTime):
+    when defined(nimUse64BitCTime) or defined(wasi):
       int64
     else:
       clong
@@ -155,18 +155,33 @@ type
     pw_dir*: cstring    ## Initial working directory.
     pw_shell*: cstring  ## Program to use as shell.
 
-  Blkcnt* {.importc: "blkcnt_t", header: "<sys/types.h>".} = int
+  Blkcnt* {.importc: "blkcnt_t", header: "<sys/types.h>".} = (
+    when defined(wasi):
+      int64
+    else:
+      int
+  )
     ## used for file block counts
   Blksize* {.importc: "blksize_t", header: "<sys/types.h>".} = int
     ## used for block sizes
   Clock* {.importc: "clock_t", header: "<sys/types.h>".} = int
   ClockId* {.importc: "clockid_t", header: "<sys/types.h>".} = PosixInt
-  Dev* {.importc: "dev_t", header: "<sys/types.h>".} = int
+  Dev* {.importc: "dev_t", header: "<sys/types.h>".} = (
+    when defined(wasi):
+      uint64
+    else:
+      int
+  )
   Fsblkcnt* {.importc: "fsblkcnt_t", header: "<sys/types.h>".} = int
   Fsfilcnt* {.importc: "fsfilcnt_t", header: "<sys/types.h>".} = int
   Gid* {.importc: "gid_t", header: "<sys/types.h>".} = PosixUInt
   Id* {.importc: "id_t", header: "<sys/types.h>".} = PosixUInt
-  Ino* {.importc: "ino_t", header: "<sys/types.h>".} = int
+  Ino* {.importc: "ino_t", header: "<sys/types.h>".} = (
+    when defined(wasi):
+      uint64
+    else:
+      int
+  )
   Key* {.importc: "key_t", header: "<sys/types.h>".} = PosixInt
   Mode* {.importc: "mode_t", header: "<sys/types.h>".} = (
     when defined(android) or defined(macos) or defined(macosx) or
@@ -175,7 +190,12 @@ type
     else:
       uint32
   )
-  Nlink* {.importc: "nlink_t", header: "<sys/types.h>".} = PosixUInt
+  Nlink* {.importc: "nlink_t", header: "<sys/types.h>".} = (
+    when defined(wasi):
+      uint64
+    else:
+      PosixUInt
+  )
   Off* {.importc: "off_t", header: "<sys/types.h>".} = int64
   Pid* {.importc: "pid_t", header: "<sys/types.h>".} = int32
   # The headers supply the native pthread layouts, so these opaque objects
@@ -237,32 +257,54 @@ type
 
   Stat* {.importc: "struct stat",
            header: "<sys/stat.h>", final, pure.} = object ## struct stat
-    st_dev*: Dev          ## Device ID of device containing file.
-    st_ino*: Ino          ## File serial number.
-    st_mode*: Mode        ## Mode of file (see below).
-    st_nlink*: Nlink      ## Number of hard links to the file.
-    st_uid*: Uid          ## User ID of file.
-    st_gid*: Gid          ## Group ID of file.
-    st_rdev*: Dev         ## Device ID (if file is character or block special).
-    st_size*: Off         ## For regular files, the file size in bytes.
-                          ## For symbolic links, the length in bytes of the
-                          ## pathname contained in the symbolic link.
-                          ## For a shared memory object, the length in bytes.
-                          ## For a typed memory object, the length in bytes.
-                          ## For other file types, the use of this field is
-                          ## unspecified.
-    when StatHasNanoseconds:
-      st_atim*: Timespec  ## Time of last access.
-      st_mtim*: Timespec  ## Time of last data modification.
-      st_ctim*: Timespec  ## Time of last status change.
+    when defined(wasi):
+      # wasi-libc lays `struct stat` out BSD-style with 64-bit
+      # dev/ino/nlink/blkcnt, an explicit __pad0, and the timespec trio plus a
+      # reserved tail after st_blocks -- see <__struct_stat.h>. The generic
+      # layout in the `else` branch does not match it, so fstat() would write
+      # past the end of the Nim object and smash the stack.
+      st_dev*: Dev
+      st_ino*: Ino
+      st_nlink*: Nlink
+      st_mode*: Mode
+      st_uid*: Uid
+      st_gid*: Gid
+      pad0 {.importc: "__pad0".}: cuint
+      st_rdev*: Dev
+      st_size*: Off
+      st_blksize*: Blksize
+      st_blocks*: Blkcnt
+      st_atim*: Timespec
+      st_mtim*: Timespec
+      st_ctim*: Timespec
+      reserved: array[3, int64]  # long long __reserved[3]
     else:
-      st_atime*: Time     ## Time of last access.
-      st_mtime*: Time     ## Time of last data modification.
-      st_ctime*: Time     ## Time of last status change.
-    st_blksize*: Blksize  ## A file system-specific preferred I/O block size
-                          ## for this object. In some file system types, this
-                          ## may vary from file to file.
-    st_blocks*: Blkcnt    ## Number of blocks allocated for this object.
+      st_dev*: Dev          ## Device ID of device containing file.
+      st_ino*: Ino          ## File serial number.
+      st_mode*: Mode        ## Mode of file (see below).
+      st_nlink*: Nlink      ## Number of hard links to the file.
+      st_uid*: Uid          ## User ID of file.
+      st_gid*: Gid          ## Group ID of file.
+      st_rdev*: Dev         ## Device ID (if file is character or block special).
+      st_size*: Off         ## For regular files, the file size in bytes.
+                            ## For symbolic links, the length in bytes of the
+                            ## pathname contained in the symbolic link.
+                            ## For a shared memory object, the length in bytes.
+                            ## For a typed memory object, the length in bytes.
+                            ## For other file types, the use of this field is
+                            ## unspecified.
+      when StatHasNanoseconds:
+        st_atim*: Timespec  ## Time of last access.
+        st_mtim*: Timespec  ## Time of last data modification.
+        st_ctim*: Timespec  ## Time of last status change.
+      else:
+        st_atime*: Time     ## Time of last access.
+        st_mtime*: Time     ## Time of last data modification.
+        st_ctime*: Time     ## Time of last status change.
+      st_blksize*: Blksize  ## A file system-specific preferred I/O block size
+                            ## for this object. In some file system types, this
+                            ## may vary from file to file.
+      st_blocks*: Blkcnt    ## Number of blocks allocated for this object.
 
 
   Statvfs* {.importc: "struct statvfs", header: "<sys/statvfs.h>",
@@ -629,6 +671,11 @@ var
 # Regenerate using detect.nim!
 when defined(lwip):
   include posix_freertos_consts
+elif defined(wasi):
+  # wasi-libc exposes these as preprocessor macros, not callable symbols, so
+  # nlvm (which has no preprocessor) can't use the importc-based fallback below.
+  # posix_wasi_consts.nim captures the real values from the wasi headers instead.
+  include posix_wasi_consts
 else:
   include posix_other_consts
 

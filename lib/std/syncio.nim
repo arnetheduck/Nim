@@ -171,6 +171,12 @@ when not defined(nimscript):
   elif defined(windows):
     var errno {.importc, header: "<errno.h>".}: cint ## error variable
     const EINTR = 4
+  elif defined(wasi):
+    var errno {.importc, header: "<errno.h>".}: cint ## error variable
+    # WASI uses its own errno numbering (wasi-libc __errno_values.h); EINTR is
+    # 27 there, not the POSIX-common 4. It's a macro, not a symbol, so importc
+    # won't resolve under nlvm.
+    const EINTR = 27
   else:
     var
       errno {.importc, header: "<errno.h>".}: cint ## error variable
@@ -293,6 +299,11 @@ else:
     const
       IOFBF = cint(0)
       IONBF = cint(4)
+  elif defined(wasi):
+    # wasi-libc defines _IOFBF/_IONBF as macros, not callable symbols
+    const
+      IOFBF = cint(0)
+      IONBF = cint(2)
   else:
     var
       IOFBF {.importc: "_IOFBF", nodecl.}: cint

@@ -90,7 +90,8 @@ const
 type Sighandler = proc (a: cint) {.noconv.}
 
 const StatHasNanoseconds* = defined(linux) or defined(freebsd) or
-    defined(osx) or defined(openbsd) or defined(dragonfly) or defined(haiku) ## \
+    defined(osx) or defined(openbsd) or defined(dragonfly) or defined(haiku) or
+    defined(wasi) ## \
   ## Boolean flag that indicates if the system supports nanosecond time
   ## resolution in the fields of `Stat`. Note that the nanosecond based fields
   ## (`Stat.st_atim`, `Stat.st_mtim` and `Stat.st_ctim`) can be accessed
@@ -664,20 +665,41 @@ proc mknod*(a1: cstring, a2: Mode, a3: Dev): cint {.
 proc stat*(a1: cstring, a2: var Stat): cint {.importc, header: "<sys/stat.h>".}
 proc umask*(a1: Mode): Mode {.importc, header: "<sys/stat.h>".}
 
-proc S_ISBLK*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+when defined(wasi):
+  # wasi-libc provides these file-type tests as preprocessor macros rather
+  # than callable symbols, so implement them from the mode bits. Values per
+  # <sys/stat.h>: S_IFMT 0170000, S_IFBLK 0060000, S_IFCHR 0020000,
+  # S_IFDIR 0040000, S_IFIFO 0010000, S_IFREG 0100000, S_IFLNK 0120000,
+  # S_IFSOCK 0140000.
   ## Test for a block special file.
-proc S_ISCHR*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+  proc S_ISBLK*(m: Mode): bool = (m and Mode(0o170000)) == Mode(0o060000)
   ## Test for a character special file.
-proc S_ISDIR*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+  proc S_ISCHR*(m: Mode): bool = (m and Mode(0o170000)) == Mode(0o020000)
   ## Test for a directory.
-proc S_ISFIFO*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+  proc S_ISDIR*(m: Mode): bool = (m and Mode(0o170000)) == Mode(0o040000)
   ## Test for a pipe or FIFO special file.
-proc S_ISREG*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+  proc S_ISFIFO*(m: Mode): bool = (m and Mode(0o170000)) == Mode(0o010000)
   ## Test for a regular file.
-proc S_ISLNK*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+  proc S_ISREG*(m: Mode): bool = (m and Mode(0o170000)) == Mode(0o100000)
   ## Test for a symbolic link.
-proc S_ISSOCK*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+  proc S_ISLNK*(m: Mode): bool = (m and Mode(0o170000)) == Mode(0o120000)
   ## Test for a socket.
+  proc S_ISSOCK*(m: Mode): bool = (m and Mode(0o170000)) == Mode(0o140000)
+else:
+  proc S_ISBLK*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+    ## Test for a block special file.
+  proc S_ISCHR*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+    ## Test for a character special file.
+  proc S_ISDIR*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+    ## Test for a directory.
+  proc S_ISFIFO*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+    ## Test for a pipe or FIFO special file.
+  proc S_ISREG*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+    ## Test for a regular file.
+  proc S_ISLNK*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+    ## Test for a symbolic link.
+  proc S_ISSOCK*(m: Mode): bool {.importc, header: "<sys/stat.h>".}
+    ## Test for a socket.
 
 proc S_TYPEISMQ*(buf: var Stat): bool {.importc, header: "<sys/stat.h>".}
   ## Test for a message queue.
