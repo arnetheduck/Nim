@@ -30,6 +30,10 @@ proc processPipeline(graph: ModuleGraph; semNode: PNode; bModule: PPassContext):
     result = semNode
     if bModule != nil:
       genTopLevelStmt(BModule(bModule), result)
+  of CustomPass:
+    result = semNode
+    if bModule != nil:
+      result = graph.customBackendProcess(bModule, semNode)
   of NifgenPass:
     result = semNode
     if bModule != nil:
@@ -124,6 +128,11 @@ proc setupBackend(graph: ModuleGraph; module: PSym; idgen: IdGenerator): PPassCo
     case graph.pipelinePass
     of CgenPass:
       setupCgen(graph, module, idgen)
+    of CustomPass:
+      if graph.customBackendOpen != nil:
+        graph.customBackendOpen(graph, module, idgen)
+      else:
+        nil
     of JSgenPass:
       when not defined(leanCompiler):
         setupJSgen(graph, module, idgen)
@@ -167,6 +176,9 @@ proc finishPipelineModule(graph: ModuleGraph; module: PSym; idgen: IdGenerator;
                           ctx: PContext; bModule: PPassContext; topLevelStmts: PNode) =
   let finalNode = closePContext(graph, ctx, nil)
   case graph.pipelinePass
+  of CustomPass:
+    if bModule != nil:
+      discard graph.customBackendClose(graph, bModule, finalNode)
   of CgenPass:
     if bModule != nil:
       let m = BModule(bModule)

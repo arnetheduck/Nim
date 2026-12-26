@@ -57,6 +57,7 @@ type
     Docgen2TexPass
     Docgen2JsonPass
     Docgen2Pass
+    CustomPass   # backend supplied via the `customBackend*` hooks below
 
   ModuleGraph* {.acyclic.} = ref object
     ifaces*: seq[Iface]  ## indexed by int32 fileIdx
@@ -187,6 +188,12 @@ type
       # new per-load VM effect, extend the drain — never a parallel buffer.
     passes*: seq[TPass]
     pipelinePass*: PipelinePass
+    # `CustomPass` backend hooks: an out-of-tree backend (nlvm) assigns its
+    # open/process/close procs here to ride the pipeline (cyclic imports etc.)
+    # instead of the legacy `registerPass` machinery.
+    customBackendOpen*: TPassOpen
+    customBackendProcess*: TPassProcess
+    customBackendClose*: TPassClose
     onDefinition*: proc (graph: ModuleGraph; s: PSym; info: TLineInfo) {.nimcall.}
     onDefinitionResolveForward*: proc (graph: ModuleGraph; s: PSym; info: TLineInfo) {.nimcall.}
     onUsage*: proc (graph: ModuleGraph; s: PSym; info: TLineInfo) {.nimcall.}
