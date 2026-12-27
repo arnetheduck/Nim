@@ -37,8 +37,8 @@ else:
     EINTR, EINPROGRESS, ECONNRESET, EPIPE, ENETRESET, EBADF
   export Sockaddr_storage, Sockaddr_un, Sockaddr_un_path_length
 
-export SocketHandle, Sockaddr_in, Addrinfo, INADDR_ANY, SockAddr, SockLen,
-  Sockaddr_in6, Sockaddr_storage,
+export SocketHandle, Sockaddr_in, Addrinfo, SockAddr, SockLen, Sockaddr_in6,
+  Sockaddr_storage,
   recv, `==`, connect, send, accept, recvfrom, sendto,
   freeAddrInfo
 
@@ -51,7 +51,7 @@ export
   SOMAXCONN,
   SO_ACCEPTCONN, SO_BROADCAST, SO_DEBUG, SO_DONTROUTE,
   SO_KEEPALIVE, SO_OOBINLINE, SO_REUSEADDR, SO_REUSEPORT,
-  MSG_PEEK
+  MSG_PEEK, INADDR_ANY, INADDR_LOOPBACK, INADDR_BROADCAST
 
 when defined(macosx) and not defined(nimdoc):
   export SO_NOSIGPIPE

@@ -135,7 +135,7 @@ when defined(windows):
 
     saddr.sin_family = winlean.AF_INET
     saddr.sin_port = 0
-    saddr.sin_addr.s_addr = INADDR_ANY
+    saddr.sin_addr.s_addr = INADDR_LOOPBACK
     if bindAddr(ssock, cast[ptr SockAddr](addr(saddr)),
                 sizeof(saddr).SockLen) < 0'i32:
       raiseIOSelectorsError(osLastError())
