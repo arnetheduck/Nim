@@ -1,5 +1,5 @@
 proc printf(frmt: cstring) {.varargs, importc, header: "<stdio.h>", cdecl.}
-proc exit(code: int) {.importc, header: "<stdlib.h>", cdecl.}
+proc exit(code: cint) {.importc, header: "<stdlib.h>", cdecl.}
 
 {.push stack_trace: off, profiler:off.}
 
