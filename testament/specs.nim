@@ -26,6 +26,7 @@ let isAppVeyor* = existsEnv("APPVEYOR")
 let isGithubActions* = existsEnv("GITHUB_ACTIONS")
 
 var skips*: seq[string]
+var skipMatching*: seq[string]  ## substrings of the assembled compile command; tests whose command contains one of them are disabled
 
 type
   TTestAction* = enum

@@ -79,6 +79,8 @@ Options:
   --megatest:on|off         Enable or disable megatest. Default is on.
   --valgrind:on|off         Enable or disable valgrind support. Default is on.
   --skipFrom:file           Read tests to skip from `file` - one test per line, # comments ignored
+  --skipMatching:substr     Disable tests whose assembled compile command contains `substr`
+                            (repeatable; catches `matrix:` variants and flags baked into `cmd:`)
   --os:name                 Cross-target OS (e.g. `windows`, `wasip1`): forwarded to the
                             compiler and used to derive the test executable's extension
   --cpu:name                Cross-target CPU (e.g. `amd64`, `wasm32`): forwarded to the compiler
@@ -691,6 +693,17 @@ proc equalModuloLastNewline(a, b: string): bool =
   # allow lazy output spec that omits last newline, but really those should be fixed instead
   result = a == b or b.endsWith("\n") and a == b[0 ..< ^1]
 
+proc matchesSkipMatching(cmdTemplate, filename, options, nimcache: string,
+                         target: TTarget, extraOptions: string): bool =
+  ## True if any `--skipMatching` substring appears in the assembled command
+  ## line. The assembled command is the only place flags baked into `cmd:`
+  ## templates are visible; `matrix:` variants arrive via extraOptions, which
+  ## prepareTestCmd folds into the same string.
+  for m in skipMatching:
+    if m in prepareTestCmd(cmdTemplate, filename, options, nimcache, target,
+                           extraOptions):
+      return true
+
 proc testSpecHelper(r: var TResults, test: var TTest, expected: TSpec,
                     target: TTarget, extraOptions: string, nimcache: string) =
   template maybeRetry(x: bool) =
@@ -702,7 +715,9 @@ proc testSpecHelper(r: var TResults, test: var TTest, expected: TSpec,
       return
   if test.spec.err != reRetry:
     test.startTime = epochTime()
-  if testName(test, target, extraOptions) in skips:
+  if testName(test, target, extraOptions) in skips or
+      matchesSkipMatching(expected.getCmd, test.name, test.options, nimcache,
+                          target, extraOptions):
     test.spec.err = reDisabled
 
   if test.spec.err in {reDisabled, reJoined}:
@@ -1010,6 +1025,8 @@ proc main() =
         quit Usage
     of "skipfrom":
       skipFrom = p.val
+    of "skipmatching":
+      skipMatching.add p.val
     of "os":
       gOSName = p.val
       gExeExt = exeExtForOS(p.val)
@@ -1044,6 +1061,8 @@ proc main() =
 
     if skipFrom.len > 0:
       myself &= " " & quoteShell("--skipFrom:" & skipFrom)
+    for m in skipMatching:
+      myself &= " " & quoteShell("--skipMatching:" & m)
     if gOSName.len > 0:
       myself &= " " & quoteShell("--os:" & gOSName)
     if gCPUName.len > 0:
