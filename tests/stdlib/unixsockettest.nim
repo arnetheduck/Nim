@@ -2,7 +2,7 @@ import std/[assertions, net, os]
 
 let unixSocketPath = getCurrentDir() / "usox"
 
-removeFile(unixSocketPath)
+if fileExists(unixSocketPath): removeFile(unixSocketPath)
 
 let socket = newSocket(AF_UNIX, SOCK_STREAM, IPPROTO_NONE)
 socket.bindUnix(unixSocketPath)
@@ -23,4 +23,4 @@ clientSocket.send("bye\c\l")
 
 clientSocket.close()
 socket.close()
-removeFile(unixSocketPath)
+if fileExists(unixSocketPath): removeFile(unixSocketPath)

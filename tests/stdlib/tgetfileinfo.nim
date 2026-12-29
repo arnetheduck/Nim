@@ -5,7 +5,16 @@ discard """
 """
 
 import os, strutils
-import std/[syncio, assertions]
+import std/[syncio, assertions, compilesettings]
+
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on fixed temp file names. On wasip1 the baked
+# host path is unreachable (wasmtime only preopens "."), so use a
+# relative dir in testament's per-test work dir instead.
+when defined(wasi):
+  const scratchDir = "tgetfileinfo_scratch"
+else:
+  const scratchDir = querySetting(nimcacheDir) & "/" & "tgetfileinfo_scratch"
 # Cases
 #  1 - String : Existing File : Symlink true
 #  2 - String : Existing File : Symlink false
@@ -99,12 +108,15 @@ proc testGetFileInfo =
   # Test kind for files, directories and symlinks.
   block:
     let
-      tmp = getTempDir()
+      tmp = scratchDir
       dirPath      = tmp / "test-dir"
       filePath     = tmp / "test-file"
       linkDirPath  = tmp / "test-link-dir"
       linkFilePath = tmp / "test-link-file"
 
+    createDir(tmp)
+    defer:
+      if dirExists(tmp): removeDir(tmp)
     createDir(dirPath)
     writeFile(filePath, "")
     when defined(posix):
@@ -144,10 +156,13 @@ proc testGetFileInfo =
   block:
     when defined(posix):
       let
-        tmp = getTempDir()
+        tmp = scratchDir / "fifo"
         fifoPath     = tmp / "test-fifo"
         linkFifoPath = tmp / "test-link-fifo"
 
+      createDir(tmp)
+      defer:
+        if dirExists(tmp): removeDir(tmp)
       doAssert execShellCmd("mkfifo " & fifoPath) == 0
       createSymlink(fifoPath, linkFifoPath)
 

@@ -7,7 +7,7 @@ discard """
 # #26613 follow-up: writes to a long string through `var openArray[char]`
 # parameters and through `mitems`/`mpairs` must keep `==`/`cmp` working
 # under `--strings:sso` (the inline prefix is resynced after them)
-import std/[os, strutils]
+import std/[os, strutils, compilesettings]
 
 var ok = true
 template check(cond: bool) =
@@ -78,14 +78,24 @@ var lit = "a long string literal that is shared"
 fill(lit, 'x')
 check lit == repeat('x', 36)
 
-let fn = getTempDir() / "tsso_varopenarray.txt"
-writeFile(fn, "a file with more than fifteen chars")
-var buf = newString(35)
-let fh = open(fn)
-check readChars(fh, buf) == 35
-fh.close()
-removeFile(fn)
-check buf == "a file with more than fifteen chars"
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on a fixed temp file name. On wasip1 the baked
+# host path is unreachable (wasmtime only preopens "."), so use a
+# relative file in testament's per-test work dir instead.
+block:
+  let fn =
+    when defined(wasi):
+      "tsso_varopenarray.txt"
+    else:
+      querySetting(nimcacheDir) & "/" & "tsso_varopenarray.txt"
+  defer:
+    if fileExists(fn): removeFile(fn)
+  writeFile(fn, "a file with more than fifteen chars")
+  var buf = newString(35)
+  let fh = open(fn)
+  check readChars(fh, buf) == 35
+  fh.close()
+  check buf == "a file with more than fifteen chars"
 
 static:
   var s = repeat('a', 20)

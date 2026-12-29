@@ -27,15 +27,27 @@ discard writeFile(handle, addr a[0], int32(len(a)), addr ac, nil)
 stdout.flushFile()
 
 import os
+import std/compilesettings
 
 let str = "some nulls: \0\0\0 (three of them)"
 
-let fpath = getTempDir() / "file_with_nulls.bin"
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on a fixed temp file name. On wasip1 the baked
+# host path is unreachable (wasmtime only preopens "."), so use a
+# relative file in testament's per-test work dir instead.
+block:
+  let fpath =
+    when defined(wasi):
+      "techo_unicode_file_with_nulls.bin"
+    else:
+      querySetting(nimcacheDir) & "/" & "techo_unicode_file_with_nulls.bin"
 
-writeFile(fpath, str)
+  defer:
+    if fileExists(fpath): removeFile(fpath)
 
-doAssert(getFileSize(fpath) == 31)
-doAssert(readFile(fpath) == str)
-removeFile(fpath)
+  writeFile(fpath, str)
+
+  doAssert(getFileSize(fpath) == 31)
+  doAssert(readFile(fpath) == str)
 
 echo "OK"

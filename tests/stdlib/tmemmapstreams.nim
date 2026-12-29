@@ -12,44 +12,53 @@ Readed line: Hello!
 Position after reading line: 7'''
 """
 import os, streams, memfiles
-import std/syncio
+import std/[syncio, compilesettings]
 
-const
-  fn = "test.mmapstream"
-var
-  mms: MemMapFileStream
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on a fixed cwd file name. On wasip1 the baked host
+# path is unreachable (wasmtime only preopens "."), so use a relative
+# file in testament's per-test work dir instead.
+const fn =
+  when defined(wasi):
+    "tmemmapstreams.mmap"
+  else:
+    querySetting(nimcacheDir) & "/" & "tmemmapstreams.mmap"
 
-if fileExists(fn): removeFile(fn)
 
-# Create a new memory mapped file, data all zeros
-mms = newMemMapFileStream(fn, mode = fmReadWrite, fileSize = 10)
-mms.close()
-if fileExists(fn): echo "Created size: ", getFileSize(fn)
+block:
+  defer:
+    if fileExists(fn): removeFile(fn)
+  var
+    mms: MemMapFileStream
 
-# write, flush, peek, read
-mms = newMemMapFileStream(fn, mode = fmReadWrite)
-let s = "Hello"
+  # Create a new memory mapped file, data all zeros
+  mms = newMemMapFileStream(fn, mode = fmReadWrite, fileSize = 10)
+  mms.close()
+  if fileExists(fn): echo "Created size: ", getFileSize(fn)
 
-mms.write(s)
-mms.flush
-echo "Position after writing: ", mms.getPosition()
-mms.write('!')
-mms.flush
-echo "Position after writing one char: ", mms.getPosition()
-mms.close()
+  # write, flush, peek, read
+  mms = newMemMapFileStream(fn, mode = fmReadWrite)
+  let s = "Hello"
 
-mms = newMemMapFileStream(fn, mode = fmRead)
-echo "Peeked data: ", mms.peekStr(s.len)
-echo "Position after peeking: ", mms.getPosition()
-echo "Readed data: ", mms.readLine
-echo "Position after reading line: ", mms.getPosition()
-mms.setPosition(mms.getPosition() - 1)
-echo "Position after setting position: ", mms.getPosition()
+  mms.write(s)
+  mms.flush
+  echo "Position after writing: ", mms.getPosition()
+  mms.write('!')
+  mms.flush
+  echo "Position after writing one char: ", mms.getPosition()
+  mms.close()
 
-mms.setPosition(0)
-echo "Readed line: ", mms.readLine
-echo "Position after reading line: ", mms.getPosition()
+  mms = newMemMapFileStream(fn, mode = fmRead)
+  echo "Peeked data: ", mms.peekStr(s.len)
+  echo "Position after peeking: ", mms.getPosition()
+  echo "Readed data: ", mms.readLine
+  echo "Position after reading line: ", mms.getPosition()
+  mms.setPosition(mms.getPosition() - 1)
+  echo "Position after setting position: ", mms.getPosition()
 
-mms.close()
+  mms.setPosition(0)
+  echo "Readed line: ", mms.readLine
+  echo "Position after reading line: ", mms.getPosition()
 
-if fileExists(fn): removeFile(fn)
+  mms.close()
+

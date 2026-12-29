@@ -1,6 +1,15 @@
 import asyncdispatch, asyncfile, os
+import std/compilesettings
 
-const Filename = "t15148.txt"
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on a fixed cwd file name. On wasip1 the baked host
+# path is unreachable (wasmtime only preopens "."), so use a relative
+# file in testament's per-test work dir instead.
+const Filename =
+  when defined(wasi):
+    "t15148.txt"
+  else:
+    querySetting(nimcacheDir) & "/" & "t15148.txt"
 
 proc saveEmpty() {.async.} =
   let
@@ -9,4 +18,7 @@ proc saveEmpty() {.async.} =
   await file.write(text)
   file.close()
 
-waitFor saveEmpty()
+block:
+  defer:
+    if fileExists(Filename): removeFile(Filename)
+  waitFor saveEmpty()

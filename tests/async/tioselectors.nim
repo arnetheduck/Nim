@@ -224,6 +224,7 @@ when not defined(windows):
 
   when defined(macosx) or defined(freebsd) or defined(openbsd) or
        defined(netbsd):
+    import tempfiles
 
     proc rename(frompath: cstring, topath: cstring): cint
        {.importc: "rename", header: "<stdio.h>".}
@@ -283,8 +284,9 @@ when not defined(windows):
       if result == -1:
         raiseOsError(osLastError())
 
-    const
-      testDirectory = "/tmp/kqtest"
+    # Unique per run (a fixed /tmp/kqtest collided between parallel
+    # runs); cleaned up by the defer below, even on failure.
+    let testDirectory = createTempDir("tioselectors_", "")
 
     type
       valType = object
@@ -313,7 +315,8 @@ when not defined(windows):
                     Event.VnodeRevoke}
 
       result = true
-      discard posix.unlink(testDirectory)
+      defer:
+        if dirExists(testDirectory): removeDir(testDirectory)
 
       createDir(testDirectory)
       var dirfd = posix.open(cstring(testDirectory), posix.O_RDONLY)

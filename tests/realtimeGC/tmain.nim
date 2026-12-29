@@ -17,18 +17,35 @@ To build by hand and run the test for 35 minutes:
 ]#
 
 import times, os, strformat, strutils
-from stdtest/specialpaths import buildDir
+import std/compilesettings
 # import threadpool
 
 const runtimeSecs {.intdefine.} = 5
 
 const file = "shared.nim"
-const dllname = buildDir / (DynlibFormat % "shared_D20210524T180506")
+# Per-test nimcache (private to this test/variant/target), so
+# parallel runs don't collide in the shared buildDir.
+const dllname = querySetting(nimcacheDir) & "/" & (DynlibFormat % "shared_D20210524T180506")
 
 static:
   # D20210524T180826:here we compile the dependency on the fly
+  # `dllname` is joined with '/' (a host path at compile time), so split
+  # on '/' by hand: `parentDir` at compile time uses the target OS
+  # separator and turned the whole path into one backslash-named
+  # directory in the cwd when cross-compiling for Windows.
+  let cacheDir = dllname[0 ..< dllname.rfind('/')]
+  createDir(cacheDir)
   let nim = getCurrentCompilerExe()
-  let (output, exitCode) = gorgeEx(fmt"{nim} c -o:{dllname} --debuginfo --app:lib --threads:on -d:release -d:useRealtimeGC {file}")
+  # The nested compile must target the same OS/CPU as this build, or the
+  # produced `*.dll` is a host ELF and fails to load under Wine.
+  # `--passl:-static-libgcc` on Windows: dynlibs are otherwise linked
+  # against `libunwind.dll`, which this toolchain does not ship, so the
+  # dll fails to load under Wine (ERROR_MOD_NOT_FOUND).
+  let targetSwitches =
+    when defined(windows): "--os:windows --cpu:amd64 --passl:-static-libgcc "
+    else: ""
+  let (output, exitCode) = gorgeEx(
+    fmt"{nim} c --nimcache:{cacheDir} {targetSwitches}-o:{dllname} --debuginfo --app:lib --threads:on -d:release -d:useRealtimeGC {file}")
   doAssert exitCode == 0, output
 
 proc status() {.importc: "status", dynlib: dllname.}

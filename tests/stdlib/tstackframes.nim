@@ -1,10 +1,17 @@
-import std/[strformat,os,osproc,assertions]
+import std/[strformat,os,osproc,assertions,compilesettings]
 import stdtest/unittest_light
 
 proc main(opt: string, expected: string) =
   const nim = getCurrentCompilerExe()
   const file = currentSourcePath().parentDir / "mstackframes.nim"
-  let cmd = fmt"{nim} c -r --excessiveStackTrace:off --stacktraceMsgs:{opt} --hints:off {file}"
+  # Per-test nimcache (private to this test/variant/target), so parallel
+  # runs don't collide on a source-dir executable / shared default cache.
+  const scratchDir =
+    when defined(wasi): "tstackframes_scratch"
+    else: querySetting(nimcacheDir) & "/" & "tstackframes"
+  createDir(scratchDir)
+  let exe = scratchDir / "mstackframes".addFileExt(ExeExt)
+  let cmd = fmt"{nim} c -r --nimcache:{scratchDir} -o:{exe} --excessiveStackTrace:off --stacktraceMsgs:{opt} --hints:off {file}"
   let (output, exitCode) = execCmdEx(cmd)
   assertEquals output, expected
   doAssert exitCode == 0

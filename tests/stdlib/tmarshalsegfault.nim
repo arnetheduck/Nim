@@ -1,6 +1,16 @@
 # issue #12405
 
-import std/[marshal, streams, times, tables, os, assertions]
+import std/[marshal, streams, times, tables, os, assertions, compilesettings]
+
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on a fixed cwd file name. On wasip1 the baked host
+# path is unreachable (wasmtime only preopens "."), so use a relative
+# file in testament's per-test work dir instead.
+const dataFile =
+  when defined(wasi):
+    "tmarshalsegfault_data"
+  else:
+    querySetting(nimcacheDir) & "/" & "tmarshalsegfault_data"
 
 type AiredEpisodeState * = ref object
     airedAt * : DateTime
@@ -30,25 +40,27 @@ proc store * ( state : UiState, file : string ) =
 
     strm.close()
 
-# 1. We fill the state initially
-var state : UiState = UiState( shows: ShowsWatchlistState( aired: @[] ) )
+block:
+  defer:
+    if fileExists(dataFile): removeFile(dataFile)
+  # 1. We fill the state initially
+  var state : UiState = UiState( shows: ShowsWatchlistState( aired: @[] ) )
 
-# VERY IMPORTANT: For some reason, small numbers (like 2 or 3) don't trigger the bug. Anything above 7 or 8 on my machine triggers though
-for i in 0..30:
-    var episode = AiredEpisodeState( airedAt: now(), tvShowId: "1", seasonNumber: 1, number: 1, title: "string" )
+  # VERY IMPORTANT: For some reason, small numbers (like 2 or 3) don't trigger the bug. Anything above 7 or 8 on my machine triggers though
+  for i in 0..30:
+      var episode = AiredEpisodeState( airedAt: now(), tvShowId: "1", seasonNumber: 1, number: 1, title: "string" )
 
-    state.shows.aired.add( episode )
+      state.shows.aired.add( episode )
 
-# 2. Store it in a file with the marshal module, and then load it back up
-store( state, "tmarshalsegfault_data" )
-load( state, "tmarshalsegfault_data" )
-removeFile("tmarshalsegfault_data")
+  # 2. Store it in a file with the marshal module, and then load it back up
+  store( state, dataFile )
+  load( state, dataFile )
 
-# 3. VERY IMPORTANT: Without this line, for some reason, everything works fine
-state.shows.aired[ 0 ] = AiredEpisodeState( airedAt: now(), tvShowId: "1", seasonNumber: 1, number: 1, title: "string" )
+  # 3. VERY IMPORTANT: Without this line, for some reason, everything works fine
+  state.shows.aired[ 0 ] = AiredEpisodeState( airedAt: now(), tvShowId: "1", seasonNumber: 1, number: 1, title: "string" )
 
-# 4. And formatting the airedAt date will now trigger the exception
-for ep in state.shows.aired:
-    let x = $ep.seasonNumber & "x" & $ep.number & " (" & $ep.airedAt & ")"
-    let y = $ep.seasonNumber & "x" & $ep.number & " (" & $ep.airedAt & ")"
-    doAssert x == y
+  # 4. And formatting the airedAt date will now trigger the exception
+  for ep in state.shows.aired:
+      let x = $ep.seasonNumber & "x" & $ep.number & " (" & $ep.airedAt & ")"
+      let y = $ep.seasonNumber & "x" & $ep.number & " (" & $ep.airedAt & ")"
+      doAssert x == y

@@ -11,11 +11,17 @@ import asyncdispatch, asyncnet, strformat, strutils, sugar
 
 const FrameSize = 9999   # Exact size not important, but larger sizes fail quicker
 
+# Ephemeral port: a fixed port (9001) collides with a concurrent
+# host/Wine run of this same test under `make update-skipped-all -jN`
+# ("Address already in use").
+var serverPort: Port
+
 proc runServer() {.async.} =
   # Server side:
   var server = newAsyncSocket()
-  server.bindAddr(Port(9001))
+  server.bindAddr(Port(0))
   server.listen()
+  serverPort = getLocalAddr(server)[1]
   let client = await server.accept()
   echo "Server got client connection"
   var lastN = 0
@@ -33,10 +39,12 @@ proc runServer() {.async.} =
 
 proc main() {.async.} =
   asyncCheck runServer()
+  while serverPort == Port(0):
+    await sleepAsync(1)
 
   # Client side:
   let socket = newAsyncSocket(buffered = false)
-  await socket.connect("localhost", Port(9001))
+  await socket.connect("localhost", serverPort)
   echo "Client socket connected"
 
   var sentCount = 0

@@ -4,14 +4,26 @@ discard """
 
 include parsecsv
 import strutils, os
-import std/assertions
+import std/[assertions, compilesettings]
+
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on a fixed cwd file name. On wasip1 the baked host
+# path is unreachable (wasmtime only preopens "."), so use a relative
+# file in testament's per-test work dir instead.
+const csvFile =
+  when defined(wasi):
+    "tparsecsv_temp.csv"
+  else:
+    querySetting(nimcacheDir) & "/" & "tparsecsv_temp.csv"
 
 block: # Tests for reading the header row
+  defer:
+    if fileExists(csvFile): removeFile(csvFile)
   let content = "\nOne,Two,Three,Four\n1,2,3,4\n10,20,30,40,\n100,200,300,400\n"
-  writeFile("temp.csv", content)
+  writeFile(csvFile, content)
 
   var p: CsvParser
-  p.open("temp.csv")
+  p.open(csvFile)
   p.readHeaderRow()
   while p.readRow():
     let zeros = repeat('0', p.currRow-2)
@@ -23,17 +35,16 @@ block: # Tests for reading the header row
 
   when not defined(testing):
     var parser: CsvParser
-    parser.open("temp.csv")
+    parser.open(csvFile)
     parser.readHeaderRow()
     while parser.readRow():
       echo "new row: "
       for col in items(parser.headers):
         echo "##", col, ":", parser.rowEntry(col), "##"
     parser.close()
-    removeFile("temp.csv")
 
-  # Tidy up
-  removeFile("temp.csv")
+  # Tidy up (also covered by the defer above, which runs on failure too)
+  if fileExists(csvFile): removeFile(csvFile)
 
 block: # Reopening a parser resets its state
   var p: CsvParser

@@ -27,8 +27,9 @@ proc isDots(a: string): bool =
 const
   nim = getCurrentCompilerExe()
   mode = querySetting(backend)
-  nimcache = buildDir / "nimcacheTrunner"
-    # instead of `querySetting(nimcacheDir)`, avoids stomping on other parallel tests
+  nimcache = querySetting(nimcacheDir) & "/" & "nimcacheTrunner"
+    # a subdir of this test's private nimcache, so parallel runs (host /
+    # wine / wasi, different --nimcacheBase) don't stomp on each other
 
 proc runNimCmd(file, options = "", rtarg = ""): auto =
   let fileabs = testsDir / file.unixToNativePath
@@ -402,7 +403,7 @@ tests/newconfig/bar/mfoo.nims""".splitLines
 
   block: # nimBetterRun
     let file = "misc/mbetterrun.nim"
-    const nimcache2 = buildDir / "D20210423T185116"
+    const nimcache2 = querySetting(nimcacheDir) & "/" & "D20210423T185116"
     removeDir nimcache2
     # related to `-d:nimBetterRun`
     let opt = fmt"-r --usenimcache --nimcache:{nimcache2}"
@@ -424,7 +425,7 @@ running: v2
 
   block: # nimBetterRun with spawned codegen
     let file = "misc/mbetterrun.nim"
-    let nimcache3 = buildDir / ("D20260925T120000_" & mode)
+    let nimcache3 = querySetting(nimcacheDir) & "/" & ("D20260925T120000_" & mode)
     removeDir nimcache3
     let opt = fmt"-r -d:nimBetterRun --nimcache:{nimcache3}"
     var ret = ""
@@ -440,7 +441,7 @@ running: v2
 """, ret
 
   block: # --noLinking with spawned codegen, bug #26580
-    let nimcache4 = buildDir / ("D20261030T120000_" & mode)
+    let nimcache4 = querySetting(nimcacheDir) & "/" & ("D20261030T120000_" & mode)
     removeDir nimcache4
     let exe = nimcache4 / "tnolinking_fakefile".addFileExt(ExeExt)
     let output = runNimCmdChk("tnolinking_fakefile", fmt"""--noLinking:on --nimcache:{nimcache4.quoteShell} -o:{exe.quoteShell} --eval:"echo(12345)" """)
@@ -470,7 +471,7 @@ running: v2
     doAssert j["nimExe"].to(string) == getCurrentCompilerExe()
 
   block: # genscript
-    const nimcache2 = buildDir / "D20210524T212851"
+    const nimcache2 = querySetting(nimcacheDir) & "/" & "D20210524T212851"
     removeDir(nimcache2)
     let input = "tgenscript_fakefile" # no need for a real file, --eval is good enough
     let output = runNimCmdChk(input, fmt"""--genscript --nimcache:{nimcache2.quoteShell} --eval:"echo(12345)" """)
@@ -486,7 +487,7 @@ running: v2
 
   when not defined(windows):
     block: # genscript with hot code reloading, bug #11970
-      const nimcache3 = buildDir / "D20261029T190000"
+      const nimcache3 = querySetting(nimcacheDir) & "/" & "D20261029T190000"
       removeDir(nimcache3)
       let input = "tgenscript_hcr_fakefile"
       # the compiler must not link anything: the script links each module

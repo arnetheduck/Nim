@@ -1,23 +1,35 @@
-import std/[assertions, net, os, osproc]
+import std/[assertions, net, os, osproc, compilesettings, tempfiles]
 
 # XXX: Make this test run on Windows too when we add support for Unix sockets on Windows
 when defined(posix) and not defined(nimNetLite):
   const nim = getCurrentCompilerExe()
+  # Per-test nimcache (private to this test/variant/target), so parallel
+  # runs don't collide on a source-dir executable / socket file.
+  const scratchDir =
+    when defined(wasi): "tunixsocket_scratch"
+    else: querySetting(nimcacheDir) & "/" & "tunixsocket"
+  createDir(scratchDir)
   let
     dir = currentSourcePath().parentDir()
-    serverPath = dir / "unixsockettest"
+    serverPath = scratchDir / "unixsockettest".addFileExt(ExeExt)
 
-  let (_, err) = execCmdEx(nim & " c " & quoteShell(dir / "unixsockettest.nim"))
+  let (_, err) = execCmdEx(nim & " c --nimcache:" & scratchDir.quoteShell &
+                           " -o:" & serverPath.quoteShell & " " &
+                           quoteShell(dir / "unixsockettest.nim"))
   doAssert err == 0
 
-  let svproc = startProcess(serverPath, workingDir = dir)
+  # The socket path itself must stay short: AF_UNIX caps paths at
+  # ~108 bytes, which a nimcache path exceeds. Use a unique short
+  # temp dir for the socket (the executable stays in the nimcache).
+  let sockDir = createTempDir("tunixsocket_", "")
+  let svproc = startProcess(serverPath, workingDir = sockDir)
   doAssert svproc.running()
   # Wait for the server to open the socket and listen from it
   sleep(400)
 
   block unixSocketSendRecv:
     let
-      unixSocketPath = dir / "usox"
+      unixSocketPath = sockDir / "usox"
       socket = newSocket(AF_UNIX, SOCK_STREAM, IPPROTO_NONE)
 
     socket.connectUnix(unixSocketPath)
@@ -33,3 +45,4 @@ when defined(posix) and not defined(nimNetLite):
     socket.close()
 
   svproc.close()
+  removeDir(sockDir)

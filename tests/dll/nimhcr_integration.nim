@@ -130,14 +130,27 @@ proc compileReloadExecute() =
   performCodeReload()
   echo "              The answer is: ", getInt()
 
+proc fixturePath(mid: string): string =
+  let (path, _, _) = splitFile(currentSourcePath())
+  return path & "/nimhcr_" & mid & ".nim"
+
 # there are 3 files and all of them start from their 1st version
 var vers = [1, 1, 1]
 proc update(file: int) =
-  proc getfile(mid: string): string =
-    let (path, _, _) = splitFile(currentSourcePath())
-    return path & "/nimhcr_" & mid & ".nim"
-  copyFile(getfile($file & "_" & $vers[file]), getfile($file))
+  copyFile(fixturePath($file & "_" & $vers[file]), fixturePath($file))
   inc vers[file]
+
+# Snapshot the fixtures as checked in (their final versions, not _1)
+# so a failed run can put them back exactly.
+var originalFixtures: array[3, string]
+for i in 0..2:
+  originalFixtures[i] = readFile(fixturePath($i))
+
+proc restoreFixtures() =
+  # Put every fixture back as it was, whatever state a failed run
+  # left it in (the final `update`s below do this on success too).
+  for i in 0..2:
+    writeFile(fixturePath($i), originalFixtures[i])
 
 beforeCodeReload:
   echo "main: before"
@@ -146,33 +159,35 @@ afterCodeReload:
   echo "main: after"
   echo "main: nimhcr_0 changed? ", hasModuleChanged(nimhcr_0)
 
-echo "main: HELLO!"
+block:
+  defer: restoreFixtures()
+  echo "main: HELLO!"
 
-update 0
-compileReloadExecute() # versions are: 1 - -
+  update 0
+  compileReloadExecute() # versions are: 1 - -
 
-compileReloadExecute() # no change
+  compileReloadExecute() # no change
 
-update 0
-update 1
-compileReloadExecute() # versions are: 2 1 -
+  update 0
+  update 1
+  compileReloadExecute() # versions are: 2 1 -
 
-update 0
-update 2
-compileReloadExecute() # versions are: 3 1 1
+  update 0
+  update 2
+  compileReloadExecute() # versions are: 3 1 1
 
-update 0
-update 1
-update 2
-compileReloadExecute() # versions are: 4 2 2
+  update 0
+  update 1
+  update 2
+  compileReloadExecute() # versions are: 4 2 2
 
-update 0
-compileReloadExecute() # versions are: 5 2 2
+  update 0
+  compileReloadExecute() # versions are: 5 2 2
 
-# final update so there are no git modifications left after everything
-# (the last versions are like the first files without a version suffix)
-update 0
-update 1
-update 2
+  # final update so there are no git modifications left after everything
+  # (the last versions are like the first files without a version suffix)
+  update 0
+  update 1
+  update 2
 
-echo "done"
+  echo "done"

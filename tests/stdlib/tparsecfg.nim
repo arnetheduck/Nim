@@ -7,15 +7,23 @@ import parsecfg, streams, sequtils
 import std/assertions
 
 when not defined(js):
-  from stdtest/specialpaths import buildDir
   import os
+  import std/compilesettings
   # bug #6046
   block:
     var config = newConfig()
     config.setSectionKey("foo", "bar", "-1")
     config.setSectionKey("foo", "foo", "abc")
 
-    const file = buildDir / "tparsecfg.ini"
+    # Per-test nimcache (private to this test/variant/target), so
+    # parallel runs don't collide in the shared buildDir. On wasip1 the
+    # baked host path is unreachable, so use a relative file in
+    # testament's per-test work dir instead.
+    const file =
+      when defined(wasi): "tparsecfg.ini"
+      else: querySetting(nimcacheDir) & "/" & "tparsecfg.ini"
+    defer:
+      if fileExists(file): removeFile(file)
     config.writeConfig(file)
 
     # file now contains

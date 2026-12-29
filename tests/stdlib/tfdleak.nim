@@ -8,7 +8,7 @@ discard """
 import os, osproc, strutils, nativesockets, net, selectors, memfiles,
        asyncdispatch, asyncnet
 
-import std/[assertions, syncio]
+import std/[assertions, syncio, compilesettings]
 
 when defined(windows):
   import winlean
@@ -59,12 +59,22 @@ proc isValidHandle(f: int): bool =
 proc main() =
   if paramCount() == 0:
     # Parent process
-    let f = syncio.open("__test_fdleak", fmReadWrite)
+    # Per-test nimcache (private to this test/variant/target), so
+    # parallel runs don't collide on fixed cwd file names. On wasip1
+    # the baked host path is unreachable, so use relative files in
+    # testament's per-test work dir instead.
+    const scratch =
+      when defined(wasi): ""
+      else: querySetting(nimcacheDir)
+    defer:
+      for name in ["__test_fdleak", "__test_fdleak2", "__test_fdleak3"]:
+        if fileExists(scratch / name): removeFile(scratch / name)
+    let f = syncio.open(scratch / "__test_fdleak", fmReadWrite)
     defer: close f
 
     leakCheck(f.getOsFileHandle, "system.open()")
 
-    doAssert f.reopen("__test_fdleak2", fmReadWrite), "reopen failed"
+    doAssert f.reopen(scratch / "__test_fdleak2", fmReadWrite), "reopen failed"
 
     leakCheck(f.getOsFileHandle, "reopen")
 
@@ -98,7 +108,7 @@ proc main() =
       let selector = newSelector[int]()
       leakCheck(selector.getFd, "selector()", false)
 
-    var mf = memfiles.open("__test_fdleak3", fmReadWrite, newFileSize = 1)
+    var mf = memfiles.open(scratch / "__test_fdleak3", fmReadWrite, newFileSize = 1)
     defer: close mf
     when defined(windows):
       leakCheck(mf.mapHandle, "memfiles.open().mapHandle", false)

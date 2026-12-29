@@ -8,7 +8,7 @@ discard """
 """
 ## Authors: quantimnot, a-mr
 
-import std/[osproc, os, streams, unittest, strutils]
+import std/[osproc, os, streams, unittest, strutils, tempfiles, compilesettings, assertions]
 
 import std/syncio
 
@@ -20,11 +20,34 @@ var process: Process
 var ngStdOut, ngStdErr: string
 var ngExitCode: int
 let previousDir = getCurrentDir()
-let tempDir = getTempDir()
-let testFilesRoot = tempDir / "nimgrep_test_files"
+# Build nimgrep itself into this test's per-test nimcache. It used to
+# invoke `bin/nimgrep`, which nothing builds (koch/testament build
+# `tools/nimgrep[.exe]`, in a category that runs in parallel with this
+# one), so the test failed with "command not found" whenever bin/ was
+# clean. On wasip1 the baked host path is unreachable, so build into a
+# relative dir in the per-test work dir instead.
+const scratchDir =
+  when defined(wasi): "tnimgrep_scratch"
+  else: querySetting(nimcacheDir) & "/" & "tnimgrep"
+let nimgrepExe = scratchDir & "/" & "nimgrep".addFileExt(ExeExt)
+createDir(scratchDir)
+block:
+  # The nested compile must target the same OS/CPU, or it builds a host
+  # binary named `*.exe` that Wine cannot run.
+  let targetSwitches =
+    when defined(windows): "--os:windows --cpu:amd64 "
+    else: ""
+  let (_, err) = execCmdEx(getCurrentCompilerExe() & " c " & targetSwitches &
+                           "--nimcache:" & scratchDir.quoteShell & " -o:" &
+                           nimgrepExe.quoteShell & " " &
+                           quoteShell(previousDir / "tools" / "nimgrep.nim"))
+  doAssert err == 0, "building nimgrep failed"
+# Unique per run (a fixed getTempDir()/nimgrep_test_files collided
+# between parallel runs); cleaned up by the defers below.
+let testFilesRoot = createTempDir("nimgrep_test_files_", "")
 
 template nimgrep(optsAndArgs): untyped =
-  process = startProcess(previousDir / "bin/nimgrep " & optsAndArgs,
+  process = startProcess(nimgrepExe.quoteShell & " " & optsAndArgs,
                          options = {poEvalCommand})
   ngExitCode = process.waitForExit
   ngStdOut = process.outputStream.readAll
@@ -42,7 +65,6 @@ func initString(len = 1000, val = ' '): string =
     result[i] = val
 
 # Create test file hierarchy.
-createDir testFilesRoot
 setCurrentDir testFilesRoot
 createDir "a" / "b"
 createDir "c" / "b"
@@ -394,6 +416,7 @@ suite "nimgrep contents filtering":
 
         2 matches
         """
+
 
 
 #=========

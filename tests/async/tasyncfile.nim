@@ -6,10 +6,22 @@ hello humans!
 '''
 """
 import asyncfile, asyncdispatch, os
+import std/compilesettings
+
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on a fixed temp file name. On wasip1 the baked
+# host path is unreachable (wasmtime only preopens "."), so use a
+# relative file in testament's per-test work dir instead.
+const fn =
+  when defined(wasi):
+    "tasyncfile_foobar.txt"
+  else:
+    querySetting(nimcacheDir) & "/" & "tasyncfile_foobar.txt"
 
 proc main() {.async.} =
-  let fn = getTempDir() / "foobar.txt"
-  removeFile(fn)
+  defer:
+    if fileExists(fn): removeFile(fn)
+  if fileExists(fn): removeFile(fn)
 
   # Simple write/read test.
   block:
@@ -39,7 +51,7 @@ proc main() {.async.} =
 
   # Issue #5531
   block:
-    removeFile(fn)
+    if fileExists(fn): removeFile(fn)
     var file = openAsync(fn, fmWrite)
     await file.write("test2")
     file.close()

@@ -88,12 +88,26 @@ when false:
   asyncdispatch.runForever()
 
 import asyncdispatch, asyncfile, os
+import std/compilesettings
+
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on a fixed temp file name. On wasip1 the baked
+# host path is unreachable (wasmtime only preopens "."), so use a
+# relative file in testament's per-test work dir instead.
+const testFile =
+  when defined(wasi):
+    "various3_test.txt"
+  else:
+    querySetting(nimcacheDir) & "/" & "various3_test.txt"
 
 proc readFiles() {.async.} =
-  # --- Changed to getTempDir here.
-  var file = openAsync(getTempDir() / "test.txt", fmReadWrite)
+  var file = openAsync(testFile, fmReadWrite)
   let data = await file.readAll()
   echo(data)
   await file.write("Hello!\n")
+  file.close()
 
-waitFor readFiles()
+block:
+  defer:
+    if fileExists(testFile): removeFile(testFile)
+  waitFor readFiles()

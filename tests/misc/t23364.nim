@@ -6,14 +6,18 @@ discard """
 # bug #23364: an empty or truncated `.sha1` footprint of a `{.compile.}`d file
 # (left behind by an interrupted build) crashed the compiler
 
-import std/[os, osproc]
-from stdtest/specialpaths import buildDir
+import std/[os, osproc, compilesettings]
 
 when defined(nimPreviewSlimSystem):
   import std/assertions
 
 const nim = getCurrentCompilerExe()
-let dir = buildDir / "t23364"
+# Per-test nimcache subdir (private to this test/variant/target),
+# so parallel runs don't collide in the shared buildDir.
+when defined(wasi):
+  const dir = "t23364_scratch"
+else:
+  const dir = querySetting(nimcacheDir) & "/" & "t23364"
 let nimcache = dir / "nimcache"
 removeDir(dir)
 createDir(dir)

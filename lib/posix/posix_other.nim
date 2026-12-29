@@ -75,8 +75,13 @@ type
       d_dev*: Dev ## Device (not POSIX)
       d_pdev*: Dev ## Parent device (only for queries) (not POSIX)
     d_ino*: Ino  ## File serial number.
-    when defined(dragonfly):
-      # DragonflyBSD doesn't have `d_reclen` field.
+    when defined(dragonfly) or defined(wasi):
+      # DragonflyBSD doesn't have `d_reclen` field. wasi-libc's
+      # `struct dirent` is `{ ino_t d_ino; unsigned char d_type;
+      # char d_name[]; }` — omitting `d_type` here read `d_name` one
+      # byte early (the type byte prepended to every name), so
+      # `walkDir`'s `lstat` failed for every entry and `walkDir` /
+      # `removeDir` silently saw empty directories on wasip1.
       d_type*: uint8
     elif defined(linux) or defined(macosx) or defined(freebsd) or
          defined(netbsd) or defined(openbsd) or defined(genode):

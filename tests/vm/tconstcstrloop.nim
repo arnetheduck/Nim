@@ -1,5 +1,8 @@
 discard """
-  timeout: 10
+  # ~1.3s alone, but starved past 10s when `update-skipped-all -jN`
+  # runs three testament suites concurrently; keep the timeout generous
+  # so load alone doesn't turn this into a failure.
+  timeout: 60
   joinable: false
 """
 

@@ -28,6 +28,19 @@ import ../../lib/packages/docutils/[rstgen, rst, rstast]
 import unittest, strutils
 import std/private/miscdollars
 import os
+import std/compilesettings
+
+# `.. include:: other.rst` resolves relative to the cwd, so run the
+# suites from a per-test scratch dir (the per-test nimcache, or a
+# relative dir in testament's per-test work dir on wasip1, where the
+# baked host path is unreachable) instead of the shared cwd.
+when defined(wasi):
+  const scratchDir = "trst_scratch"
+else:
+  const scratchDir = querySetting(nimcacheDir) & "/" & "trst"
+createDir(scratchDir)
+let trstPreviousDir = getCurrentDir()
+setCurrentDir(scratchDir)
 import std/[assertions, syncio]
 
 const preferMarkdown = {roPreferMarkdown, roSupportMarkdown, roNimFile, roSandboxDisabled}
@@ -2043,3 +2056,6 @@ suite "Misc isssues":
       echo rstgen.rstToHtml(message, {roSupportMarkdown}, nil)
     except EParseError:
       discard
+
+setCurrentDir(trstPreviousDir)
+removeDir(scratchDir)

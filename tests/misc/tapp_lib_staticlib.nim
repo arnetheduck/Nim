@@ -12,7 +12,6 @@ elif defined caseMain:
   proc foo(): int {.importc.}
   doAssert foo() == 10
 else:
-  import stdtest/specialpaths
   import std/[os, strformat, strutils, compilesettings]
   proc runCmd(cmd: string) =
     doAssert execShellCmd(cmd) == 0, $cmd
@@ -23,5 +22,7 @@ else:
   proc test(lib, options: string) =
     runCmd fmt"{nim} {mode} -o:{lib} --nomain {options} -f {file}"
     # runCmd fmt"{nim} r -b:{mode} --passl:{lib} -d:caseMain -f {file}" # pending https://github.com/nim-lang/Nim/pull/16945
-  test(buildDir / "libD20210205T172314.a", "--app:staticlib -d:case1")
-  test(buildDir / DynlibFormat % "D20210205T172720", "--app:lib -d:case2")
+  # Per-test nimcache (private to this test/variant/target), so
+  # parallel runs don't collide in the shared buildDir.
+  test(querySetting(nimcacheDir) & "/" & "libD20210205T172314.a", "--app:staticlib -d:case1")
+  test(querySetting(nimcacheDir) & "/" & DynlibFormat % "D20210205T172720", "--app:lib -d:case2")

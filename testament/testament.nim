@@ -244,7 +244,10 @@ proc nimcacheDir(filename, options: string, target: TTarget,
   ## means each run invalidates what the previous left. Harmless for the classic
   ## backend, which caches only object files, but it makes an incremental cache
   ## useless — every variant re-sems the world every time.
-  let hashInput = options & extraOptions & $target
+  # `gOSName`/`gCPUName` are part of the key: without them a host, wine and
+  # wasi run compiling the same file with the same options share one cache
+  # directory and corrupt each other's object files when run in parallel.
+  let hashInput = options & extraOptions & $target & gOSName & gCPUName
   result = gNimcacheBase / (filename & '_' & hashInput.getMD5)
 
 const icWarmupSource = """
@@ -277,8 +280,48 @@ proc prepareTestCmd(cmdTemplate, filename, options, nimcache: string,
   if gOSName.len > 0: options.add(" --os:" & gOSName)
   if gCPUName.len > 0: options.add(" --cpu:" & gCPUName)
   options.add ' ' & extraOptions
+  var tmpl = cmdTemplate
+  # Standalone `$file` occurrences: `$fileDir` must not count (its
+  # `$file` prefix would look like a project-file slot).
+  var fileCount = 0
+  var fileAt = -1
+  block:
+    var fromPos = 0
+    while true:
+      let at = tmpl.find("$file", fromPos)
+      if at < 0: break
+      if at + 5 >= tmpl.len or tmpl[at + 5] notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}:
+        if fileAt < 0: fileAt = at
+        inc fileCount
+      fromPos = at + 5
+  if "$options" notin tmpl and fileCount == 1:
+    # A `cmd:` template that never references `$options` (most of the corpus:
+    # `cmd: "nim c --gc:arc $file"`) would otherwise silently drop the
+    # per-test `--nimCache` and the cross-target `--os`/`--cpu` switches,
+    # building a host executable into the shared default cache instead.
+    # Under `make update-skipped-all -jN` the parallel host/wine/wasi runs
+    # then raced on that shared cache (linker: undefined symbol `main`),
+    # and cross runs reported a misleading `reExeNotFound`. Inject the
+    # switches just before the single `$file` in the *template* (before
+    # expansion, so the file name inside a switch value can't be mistaken
+    # for the project file): anything after the project file is swallowed
+    # into `config.arguments`. Templates with zero or several `$file`s
+    # (e.g. `cat $file | $nim check --stdinfile:$file -`, or templates
+    # naming another file outright) have no safe insertion point and are
+    # left untouched.
+    var switches = ""
+    if nimcache.len > 0 and "--nimCache:" notin tmpl and "--nimcache:" notin tmpl:
+      switches.add "--nimCache:" & nimcache.quoteShell & ' '
+    if gOSName.len > 0 and "--os:" notin tmpl:
+      switches.add "--os:" & gOSName & ' '
+    if gCPUName.len > 0 and "--cpu:" notin tmpl:
+      switches.add "--cpu:" & gCPUName & ' '
+    if extraOptions.len > 0:
+      switches.add extraOptions & ' '
+    if switches.len > 0:
+      tmpl = tmpl[0 ..< fileAt] & switches & tmpl[fileAt .. ^1]
   # we avoid using `parseCmdLine` which is buggy, refs bug #14343
-  result = cmdTemplate % ["target", targetToCmd[target],
+  result = tmpl % ["target", targetToCmd[target],
                       "options", options, "file", filename.quoteShell,
                       "filedir", filename.getFileDir(), "nim", compilerPrefix]
   if useIc and target in {targetC, targetCpp}:

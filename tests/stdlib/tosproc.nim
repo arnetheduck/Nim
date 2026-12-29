@@ -88,8 +88,9 @@ elif defined(case_testfile4):
   quit(QuitFailure)
 
 else: # main driver
-  import stdtest/[specialpaths, unittest_light]
+  import stdtest/unittest_light
   import os, osproc, strutils
+  import std/compilesettings
   const nim = getCurrentCompilerExe().quoteShell()
   const sourcePath = currentSourcePath()
   let dir = getCurrentDir() / "tests" / "osproc"
@@ -117,9 +118,11 @@ else: # main driver
 
   proc compileNimProg(opt: string, name: string): string =
     let prog = name & '_' & variant
-    result = buildDir / prog.addFileExt(ExeExt)
+    # Per-test nimcache (private to this test/variant/target), so parallel
+    # host/wine/wasi runs don't collide in the shared buildDir.
+    result = querySetting(nimcacheDir) & "/" & prog.addFileExt(ExeExt)
     let cmd = "$# c -o:$# --nimcache:$# --hints:off $# $#" %
-      [nim, result.quoteShell, (buildDir / "nimcache" / prog).quoteShell,
+      [nim, result.quoteShell, (querySetting(nimcacheDir) & "/" & "nimcache" / prog).quoteShell,
        opt, sourcePath.quoteShell]
     doAssert c_system(cmd) == 0, $cmd
     doAssert result.fileExists
@@ -150,15 +153,23 @@ else: # main driver
   import std/streams
 
   block execProcessTest:
-    let dir = sourcePath.parentDir
-    let (_, err) = execCmdEx(nim & " c " & quoteShell(dir / "osproctest.nim"))
+    # Per-test nimcache, so the helper executable isn't built into (and
+    # removed from) the shared source dir by parallel runs.
+    let scratchDir =
+      when defined(wasi): "tosproc_scratch"
+      else: querySetting(nimcacheDir) & "/" & "tosproc"
+    createDir(scratchDir)
+    let dir = scratchDir
+    let (_, err) = execCmdEx(nim & " c --nimcache:" & scratchDir.quoteShell &
+                             " -o:" & (scratchDir / "osproctest".addFileExt(ExeExt)).quoteShell &
+                             " " & quoteShell(sourcePath.parentDir / "osproctest.nim"))
     doAssert err == 0
     let exePath = dir / addFileExt("osproctest", ExeExt)
     let outStr1 = execProcess(exePath, workingDir = dir, args = ["foo",
         "b A r"], options = {})
     doAssert outStr1 == dir & "\nfoo\nb A r\n"
 
-    const testDir = "t e st"
+    let testDir = dir / "t e st"
     createDir(testDir)
     doAssert dirExists(testDir)
     let outStr2 = execProcess(exePath, workingDir = testDir, args = ["x yz"],
@@ -304,7 +315,7 @@ else: # main driver
     # and the linked binary in that one nimcache, so without `--nimcache:` every
     # entry here — and any other `nim r -` running at the same time — compiles
     # and links through the same paths.
-    let stdinCache = buildDir / "nimcache" / ("stdinfile_" & variant)
+    let stdinCache = querySetting(nimcacheDir) & "/" & "nimcache" / ("stdinfile_" & variant)
     var result = execCmdEx(nim & " r --hints:off --nimcache:" & stdinCache.quoteShell &
                            " -", options = {}, input = "echo 3*4")
     stripLineEnd(result[0])
@@ -320,7 +331,9 @@ else: # main driver
 
   when defined(windows):
     block: # cmd.exe argument injection via batch files (CVE-2024-24576 class)
-      let bat = getTempDir() / "tosproc_batbadbut.bat"
+      let bat = querySetting(nimcacheDir) & "/" & "tosproc_batbadbut.bat"
+      defer:
+        if fileExists(bat): removeFile(bat)
       writeFile(bat, "@echo off\r\necho %~1\r\n")
       for cmd in [bat, bat & ". ", bat.changeFileExt("BAT")]:
         for arg in ["a&echo INJECTED", "50%", "x\"&echo INJECTED&\"", "a\nb"]:

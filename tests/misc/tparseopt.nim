@@ -82,7 +82,7 @@ else:
       echo "kind: ", kind, "\tkey:val  --  ", key, ":", val
 
   import osproc, os, strutils
-  from stdtest/specialpaths import buildDir
+  import std/compilesettings
   import stdtest/unittest_light
 
   block: # fix #9951
@@ -107,15 +107,30 @@ else:
     runTest(parseopt)
 
   block: # fix #9842
-    let exe = buildDir / "D20190112T145450".addFileExt(ExeExt)
+    # Per-test nimcache (private to this test/variant/target), so parallel
+    # runs don't collide in the shared buildDir. `buildDir` is derived via
+    # compile-time `parentDir`, which uses the *target* separator when
+    # cross-compiling: on Wine that produced a single backslash-named file
+    # (`\\home\\...\\build\\D20190112T145450.exe`) in the cwd and
+    # the inner `-r` ran nothing. On wasip1 the baked host path is
+    # unreachable, so use a relative dir in the per-test work dir.
+    const scratchDir =
+      when defined(wasi): "tparseopt_scratch"
+      else: querySetting(nimcacheDir) & "/" & "tparseopt"
+    let exe = scratchDir & "/" & "D20190112T145450".addFileExt(ExeExt)
+    createDir(scratchDir)
     defer:
-      when not defined(windows):
-        # workaround #10359 ; innocuous to skip since we're saving under `buildDir`
-        removeFile exe
+      if fileExists(exe): removeFile(exe)
     let args = @["a1b", "a2 b", "", "a4\"b", "a5'b", r"a6\b", "a7\'b"]
-    let cmd = "$# c -r --verbosity:0 -o:$# -d:testament_tparseopt $# $#" %
-      [getCurrentCompilerExe(), exe, currentSourcePath(),
-          args.quoteShellCommand]
+    # The nested compile must target the same OS/CPU: without `--os:` it
+    # builds a host ELF named `*.exe` (Wine runs the host `nlvmr` ELF and
+    # `-r` then captures nothing from it).
+    let targetSwitches =
+      when defined(windows): "--os:windows --cpu:amd64 "
+      else: ""
+    let cmd = "$# c -r --verbosity:0 $#--nimcache:$# -o:$# -d:testament_tparseopt $# $#" %
+      [getCurrentCompilerExe(), targetSwitches, scratchDir.quoteShell, exe.quoteShell,
+       currentSourcePath().quoteShell, args.quoteShellCommand]
     var ret = execCmdEx(cmd, options = {})
     if ret.exitCode != 0:
       # before bug fix, running cmd would show:

@@ -18,7 +18,16 @@ Second readLine raised an exception
 '''
 """
 
-import std/[terminal, colors, re, encodings, strutils, os, assertions, syncio]
+import std/[terminal, colors, re, encodings, strutils, os, assertions, syncio, compilesettings]
+
+# Per-test nimcache (private to this test/variant/target), so parallel
+# runs don't collide on fixed cwd file names. On wasip1 the baked host
+# path is unreachable (wasmtime only preopens "."), so use relative
+# files in testament's per-test work dir instead.
+when defined(wasi):
+  const scratchDir = ""
+else:
+  const scratchDir = querySetting(nimcacheDir)
 
 
 block t9394:
@@ -75,7 +84,9 @@ block t8468:
 
 
 block t5349:
-  const fn = "file9char.txt"
+  const fn = scratchDir / "file9char.txt"
+  defer:
+    if fileExists(fn): removeFile(fn)
   writeFile(fn, "123456789")
 
   var f = syncio.open(fn)
@@ -98,11 +109,13 @@ block t5349:
   echo line
   f.close()
 
-  removeFile(fn)
   # bug #8961
-  writeFile("test.txt", "1\C\L2aaaaaaaa\C\L3bbbbbbb")
+  const testFile = scratchDir / "test.txt"
+  defer:
+    if fileExists(testFile): removeFile(testFile)
+  writeFile(testFile, "1\C\L2aaaaaaaa\C\L3bbbbbbb")
 
-  for line in lines("test.txt"):
+  for line in lines(testFile):
     echo line
 
 block t9456:

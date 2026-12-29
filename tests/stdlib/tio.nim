@@ -5,11 +5,17 @@ discard """
 # xxx move to here other tests that belong here; io is a proper module
 
 import std/os
-from stdtest/specialpaths import buildDir
-import std/[assertions, syncio]
+import std/[assertions, syncio, compilesettings]
+
+# On wasip1 the baked host nimcache path is unreachable (wasmtime only
+# preopens "."), so use relative files in testament's per-test work dir.
+const scratch =
+  when defined(wasi): "tio_scratch"
+  else: querySetting(nimcacheDir)
+createDir(scratch)
 
 block: # readChars
-  let file = buildDir / "D20201118T205105.txt"
+  let file = scratch & "/" & "tio_D20201118T205105.txt"
   let s = "he\0l\0lo"
   writeFile(file, s)
   defer: removeFile(file)
@@ -45,7 +51,9 @@ block: # readChars
 import std/strutils
 
 block: # bug #21273
-  let FILE = buildDir / "D20220119T134305.txt"
+  let FILE = scratch & "/" & "tio_D20220119T134305.txt"
+  defer:
+    if fileExists(FILE): removeFile(FILE)
 
   let hex = "313632313920313632343720313632353920313632363020313632393020323035363520323037323120323131353020323239393820323331303520323332313020323332343820323332363820"
 
@@ -58,9 +66,12 @@ block: # bug #21273
   var s = newString(80)
   while f.readLine(s):
     doAssert s.toHex == hex
+  # Close before the `defer` above removes FILE: on Windows, deleting
+  # a still-open file raises a sharing violation.
+  close(f)
 
 block: # opening a directory as a file fails
-  when defined(posix):
-    createDir(buildDir)
+  when defined(posix) and not defined(wasi):
+    createDir(scratch)
     var f: File
-    doAssert not open(f, buildDir)
+    doAssert not open(f, scratch)

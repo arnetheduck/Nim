@@ -14,8 +14,7 @@ discard """
 # each command before it is started, and the linker command is read from the
 # JSON build instructions written by the `--spawncodegen` child.
 
-import stdtest/specialpaths
-import std/[os, osproc, strutils, json]
+import std/[os, osproc, strutils, json, compilesettings]
 
 const nim = getCurrentCompilerExe()
 const fixture = currentSourcePath.parentDir / "mspawncodegencross.nim"
@@ -23,7 +22,12 @@ const avrSwitches = "--os:standalone --exceptions:quirky -d:noSignalHandler " &
   "-d:danger --threads:off --listCmd --parallelBuild:1"
 
 proc build(name, switches: string): tuple[output, nimcache: string] =
-  let dir = buildDir / "tspawncodegencross" / name
+  # Per-test nimcache subdir (private to this test/variant/target),
+  # so parallel runs don't collide in the shared buildDir.
+  let base =
+    when defined(wasi): "tspawncodegencross_scratch"
+    else: querySetting(nimcacheDir) & "/" & "tspawncodegencross"
+  let dir = base / name
   removeDir dir
   result.nimcache = dir / "nimcache"
   let cmd = nim.quoteShell & " c " & avrSwitches & " " & switches &

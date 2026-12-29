@@ -12,13 +12,18 @@ disabled: windows
 # The program is built with --threads:on, so the HCR runtime and nimrtl are
 # built beside it with the same setting.
 
-import stdtest/specialpaths
-import std/[os, osproc, strformat, strutils, streams, strtabs]
+import std/[os, osproc, strformat, strutils, streams, strtabs, compilesettings]
 
 const nim = getCurrentCompilerExe()
 let lib = nim.parentDir.parentDir / "lib"
 
-let dir = buildDir / "thcr_threadvars"
+# Per-test nimcache subdir (private to this test/variant/target),
+# so parallel runs don't collide in the shared buildDir.
+when defined(wasi):
+  const scratchDir = "thcr_threadvars_scratch"
+else:
+  const scratchDir = querySetting(nimcacheDir) & "/" & "thcr_threadvars"
+let dir = scratchDir
 removeDir dir
 createDir dir
 
@@ -90,3 +95,5 @@ program.close()
 
 doAssert lines == @["thread 3 sees 3", "thread 5 sees 5", "main sees 1 v1",
                     "after the reload main sees 2 v2"], lines.join("\n")
+
+removeDir(dir)
